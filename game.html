@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Playing Tic-Tac-Toe</title>
+    <style>
+        body { font-family: sans-serif; text-align: center; background: #222; color: white; }
+        
+        .room-header { 
+            background: #333; padding: 15px; margin-bottom: 20px; border-bottom: 2px solid #e50914; 
+            display: flex; justify-content: center; align-items: center; gap: 15px;
+        }
+        .code-box { background: #000; padding: 5px 15px; border-radius: 4px; font-family: monospace; font-size: 20px; color: #e50914; letter-spacing: 2px; }
+        .copy-btn { padding: 5px 10px; font-size: 14px; cursor: pointer; background: #555; color: white; border: none; border-radius: 4px; }
+        .copy-btn:hover { background: #777; }
+
+        .grid { display: grid; grid-template-columns: repeat(3, 100px); gap: 5px; margin: 20px auto; width: max-content; }
+        .cell { width: 100px; height: 100px; background: #444; font-size: 60px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-weight: bold; }
+        .cell:hover { background: #555; }
+        
+        /* Disable board if not your turn */
+        .disabled { cursor: not-allowed; opacity: 0.6; pointer-events: none; }
+
+        .my-role { color: #00d2ff; font-weight: bold; font-size: 22px; margin: 10px; }
+        .status { margin-bottom: 10px; font-size: 24px; color: #ffeb3b; }
+        button.reset { padding: 10px 20px; font-size: 16px; cursor: pointer; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <div class="room-header">
+        <span>Room Code:</span>
+        <span id="roomCodeDisplay" class="code-box">Loading...</span>
+        <button class="copy-btn" onclick="copyLink()">Copy Link</button>
+    </div>
+
+    <div id="roleDisplay" class="my-role">Connecting...</div>
+    <div id="status" class="status">Waiting for players...</div>
+    <div id="board" class="grid"></div>
+    <button class="reset" onclick="resetGame()">Reset Board</button>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        
+        // ROBUST ROOM ID EXTRACTION
+        const pathParts = window.location.pathname.split('/');
+        // Grabs the last part of URL. If URL is just "/", returns empty.
+        const roomId = pathParts[pathParts.length - 1]; 
+
+        // If user somehow opens this file without a room code, send them back to home
+        if (!roomId || roomId === "") {
+            window.location.href = "/";
+        }
+
+        document.getElementById('roomCodeDisplay').innerText = roomId;
+        let myRole = null;
+        
+        socket.emit('joinRoom', roomId);
+
+        function copyLink() {
+            // Force the correct URL construction
+            const fullUrl = `${window.location.origin}/room/${roomId}`;
+            navigator.clipboard.writeText(fullUrl).then(() => {
+                alert("Copied to clipboard: " + fullUrl);
+            });
+        }
+
+        socket.on('assignRole', (role) => {
+            myRole = role;
+            document.getElementById('roleDisplay').innerText = `You are playing as: ${role}`;
+        });
+
+        const boardDiv = document.getElementById('board');
+        for (let i = 0; i < 9; i++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+            cell.id = `cell-${i}`;
+            cell.onclick = () => socket.emit('makeMove', i);
+            boardDiv.appendChild(cell);
+        }
+
+        socket.on('updateGame', (room) => {
+            room.board.forEach((val, i) => {
+                document.getElementById(`cell-${i}`).innerText = val || '';
+            });
+
+            const statusDiv = document.getElementById('status');
+            const boardElement = document.getElementById('board');
+
+            if (room.winner) {
+                statusDiv.innerText = `WINNER: ${room.winner}!`;
+                statusDiv.style.color = '#00ff00';
+                boardElement.classList.add('disabled');
+            } else {
+                statusDiv.innerText = `Current Turn: ${room.xIsNext ? 'X' : 'O'}`;
+                statusDiv.style.color = '#ffeb3b';
+                
+                // Logic: Unlock board ONLY if it is my turn
+                const isMyTurn = (room.xIsNext && myRole === 'X') || (!room.xIsNext && myRole === 'O');
+                if (isMyTurn) {
+                    statusDiv.innerText += " (YOUR TURN)";
+                    statusDiv.style.color = "#00d2ff";
+                    boardElement.classList.remove('disabled');
+                } else {
+                    boardElement.classList.add('disabled');
+                }
+            }
+        });
+
+        function resetGame() { socket.emit('resetGame'); }
+    </script>
+</body>
+</html>
